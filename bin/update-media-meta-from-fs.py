@@ -2,7 +2,7 @@
 """Refresh media.yaml filesystem / container metadata from MEDIA_ROOT files.
 
 Updates (per entry that needs it):
-  size, md5, duration, duration_text, container_creation, qt_creation
+  size, md5, duration, duration_text, container_creation
 
 Does **not** change title / tags / description / youtube_id / kaltura_id.
 
@@ -40,7 +40,6 @@ META_KEYS = (
     "duration",
     "duration_text",
     "container_creation",
-    "qt_creation",
 )
 
 
@@ -107,14 +106,13 @@ def needs_refresh(
     if size is None or int(size) != disk_size:
         return True, f"size yaml={size} disk={disk_size}"
     for key in ("md5", "duration", "duration_text", "container_creation"):
-        # qt_creation is optional (absent on many M4Vs) — do not force refresh alone
         if yaml_value(entry, key) is None:
             return True, f"missing {key}"
     return False, "ok"
 
 
 def normalize_existing(value: Any, key: str, bootstrap: Any) -> Any:
-    if key in ("container_creation", "qt_creation"):
+    if key == "container_creation":
         return bootstrap.normalize_creation_timestamp(value)
     if key == "duration_text" and value is not None:
         return str(value)
@@ -137,8 +135,12 @@ def apply_meta(entry: CommentedMap, meta: dict[str, Any], bootstrap: Any) -> lis
         "duration": meta["duration"],
         "duration_text": bootstrap.format_duration_text(meta["duration"]),
         "container_creation": meta.get("container_creation"),
-        "qt_creation": meta.get("qt_creation"),
     }
+
+    # Drop legacy key no longer written.
+    if "qt_creation" in entry:
+        changes.append("  qt_creation: (removed)")
+        entry.pop("qt_creation", None)
 
     for key in META_KEYS:
         old = normalize_existing(entry.get(key), key, bootstrap)
@@ -153,7 +155,7 @@ def apply_meta(entry: CommentedMap, meta: dict[str, Any], bootstrap: Any) -> lis
         extras = [
             (key, value)
             for key, value in list(entry.items())
-            if key not in bootstrap.ENTRY_KEYS
+            if key not in bootstrap.ENTRY_KEYS and key != "qt_creation"
         ]
         preserved = {
             key: entry.get(key)
@@ -255,7 +257,6 @@ def main() -> int:
             "md5": md5,
             "duration": probed["duration"],
             "container_creation": probed.get("container_creation"),
-            "qt_creation": probed.get("qt_creation"),
         }
         changes = apply_meta(entry, meta, bootstrap)
         if not changes:

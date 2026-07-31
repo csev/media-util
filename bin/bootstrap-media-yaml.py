@@ -63,7 +63,6 @@ ENTRY_KEYS = (
     "duration",
     "duration_text",
     "container_creation",
-    "qt_creation",
     "tags",
     "description",
 )
@@ -1369,7 +1368,7 @@ def normalize_creation_timestamp(value: Any) -> str | None:
 
 
 def probe_media_meta(ffprobe: str, path: Path) -> dict[str, Any]:
-    """Return duration (int seconds) plus container/QT creation timestamps."""
+    """Return duration (int seconds) plus container creation timestamp."""
     cmd = [
         ffprobe,
         "-v",
@@ -1421,14 +1420,10 @@ def probe_media_meta(ffprobe: str, path: Path) -> dict[str, Any]:
         str(key).lower(): value for key, value in tags.items() if isinstance(key, str)
     }
     container = normalize_creation_timestamp(lower_tags.get("creation_time"))
-    qt = normalize_creation_timestamp(
-        lower_tags.get("com.apple.quicktime.creationdate")
-    )
 
     return {
         "duration": duration,
         "container_creation": container,
-        "qt_creation": qt,
     }
 
 
@@ -1511,7 +1506,6 @@ def ordered_entry(
     md5: str,
     duration: int,
     container_creation: Any = None,
-    qt_creation: Any = None,
     youtube_id: Any = None,
     kaltura_id: Any = None,
     description: Any = None,
@@ -1550,18 +1544,18 @@ def ordered_entry(
 
     # Drop legacy keys that must not appear in media.yaml.
     existing.pop("review", None)
+    existing.pop("qt_creation", None)
 
     # Ensure known keys exist in the required order by rebuilding only when needed.
     known = [key for key in existing.keys() if key in ENTRY_KEYS]
     needs_reorder = known != list(ENTRY_KEYS)
     duration_text = format_duration_text(duration)
     container_creation = normalize_creation_timestamp(container_creation)
-    qt_creation = normalize_creation_timestamp(qt_creation)
     if needs_reorder or not existing:
         extras = [
             (key, value)
             for key, value in existing.items()
-            if key not in ENTRY_KEYS and key != "review"
+            if key not in ENTRY_KEYS and key not in ("review", "qt_creation")
         ]
         existing.clear()
         existing["title"] = title
@@ -1573,7 +1567,6 @@ def ordered_entry(
         existing["duration"] = duration
         existing["duration_text"] = duration_text
         existing["container_creation"] = container_creation
-        existing["qt_creation"] = qt_creation
         existing["tags"] = chosen_tags
         for key, value in extras:
             existing[key] = value
@@ -1590,7 +1583,6 @@ def ordered_entry(
     existing["duration"] = duration
     existing["duration_text"] = duration_text
     existing["container_creation"] = container_creation
-    existing["qt_creation"] = qt_creation
     existing["tags"] = chosen_tags
     return existing
 
@@ -1829,7 +1821,6 @@ def main(argv: list[str] | None = None) -> int:
             md5=file_md5(media_path),
             duration=duration,
             container_creation=meta.get("container_creation"),
-            qt_creation=meta.get("qt_creation"),
             youtube_id=youtube_id,
             kaltura_id=kaltura_id,
             description=description,
