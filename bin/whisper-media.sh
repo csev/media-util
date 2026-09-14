@@ -268,10 +268,6 @@ build_prompt() {
     '
 }
 
-safe_text_for_prompt() {
-    printf "%s" "$1" | sed 's/[^A-Za-z0-9]/ /g; s/[ ][ ]*/ /g; s/^ //; s/ $//'
-}
-
 cleanup_temp_file() {
     temp_file="$1"
     if [ -n "$temp_file" ] && [ -f "$temp_file" ]; then
@@ -369,8 +365,7 @@ process_file() {
     temp_wav="$file_tmp_dir/audio.wav"
     err_file="$file_tmp_dir/ffmpeg-error.log"
 
-    file_hint="$(safe_text_for_prompt "$relative_stem")"
-    prompt="${COURSE_HINT}, ${file_hint}. Technical vocabulary: ${VOCAB_PROMPT}"
+    prompt="${COURSE_HINT}. Technical vocabulary: ${VOCAB_PROMPT}"
 
     if [ ! -f "$media_file" ]; then
         log ""

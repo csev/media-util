@@ -1,14 +1,52 @@
 #!/usr/bin/env python3
 """Apply *whisper-replacements* rules to whisper transcripts.
 
-With media.env sourced and no arguments:
+Replacements file naming
+------------------------
+Any file whose **name contains** ``whisper-replacements``. Examples that match:
+
+    whisper-replacements
+    whisper-replacements.txt
+    dj4e-whisper-replacements
+    course-whisper-replacements.txt
+
+Rule format, one per line::
+
+    incorrect => correct
+
+Blank lines and ``#`` comments are ignored. Tabs are not allowed.
+If several matching files sit in the same directory, all of them are loaded
+(longest left-hand side first, so ``HTTP request`` wins over ``HTTP``).
+
+Where files are found
+---------------------
+Unless you pass ``--replacements``, discovery uses the first directory that
+contains any matching file (then every match in that directory). Each start
+location is walked **upward** toward ``/``:
+
+  1. extra start dirs (whisper-one: the media file's folder)
+  2. ``$WHISPER_ROOT``
+  3. ``$COURSE_ROOT``
+  4. ``$MEDIA_ROOT``
+  5. the current working directory
+
+If still nothing, ``$HOME/*whisper-replacements*`` is the last resort
+(home only; it does not walk up from home).
+
+Typical course layout after ``source media.env``::
+
+    $WHISPER_ROOT/whisper-replacements.txt
+    $COURSE_ROOT/whisper-replacements.txt
+    $HOME/whisper-replacements.txt
+
+Usage
+-----
+With media.env sourced and no arguments::
 
     whisper-cleanup.py
 
-discovers *whisper-replacements* under $WHISPER_ROOT (then upward) and cleans
-all files under $WHISPER_ROOT/{txt,vtt,srt}/.
-
-You can still pass --replacements and explicit files to override.
+cleans all files under ``$WHISPER_ROOT/{txt,vtt,srt}/``.
+Pass ``--replacements PATH`` and/or explicit transcript files to override.
 """
 
 from __future__ import annotations
@@ -132,7 +170,12 @@ def apply_replacements(text: str, replacements: list[tuple[str, str]], stats: di
     return out
 
 
-def cleanup_file(path: pathlib.Path, replacements: list[tuple[str, str]], make_backup: bool = False) -> None:
+def cleanup_file(
+    path: pathlib.Path,
+    replacements: list[tuple[str, str]],
+    make_backup: bool = False,
+    report: bool = True,
+) -> dict[tuple[str, str], int]:
     suffix = path.suffix.lower()
 
     stats: dict[tuple[str, str], int] = {}
@@ -152,7 +195,7 @@ def cleanup_file(path: pathlib.Path, replacements: list[tuple[str, str]], make_b
         output.append(cleaned)
 
     if output == lines:
-        return
+        return {}
 
     if make_backup:
         backup = path.with_suffix(path.suffix + ".raw")
@@ -171,12 +214,15 @@ def cleanup_file(path: pathlib.Path, replacements: list[tuple[str, str]], make_b
 
     pathlib.Path(temp_name).replace(path)
 
-    print(f"UPDATED: {path}")
+    if report:
+        print(f"UPDATED: {path}")
 
-    if stats:
-        print("Replacement counts:")
-        for (src, dst), count in sorted(stats.items()):
-            print(f"  {src} => {dst} ({count})")
+        if stats:
+            print("Replacement counts:")
+            for (src, dst), count in sorted(stats.items()):
+                print(f"  {src} => {dst} ({count})")
+
+    return stats
 
 
 def find_matching_files_upward(pattern: str, start: pathlib.Path) -> list[pathlib.Path]:
@@ -210,13 +256,20 @@ def default_whisper_root() -> pathlib.Path | None:
     return None
 
 
-def find_replacements_files(whisper_root: pathlib.Path | None) -> list[pathlib.Path]:
+def find_named_files(
+    pattern: str,
+    whisper_root: pathlib.Path | None,
+    extra_starts: list[pathlib.Path] | None = None,
+) -> list[pathlib.Path]:
     starts: list[pathlib.Path] = []
+    if extra_starts:
+        starts.extend(extra_starts)
     if whisper_root is not None:
         starts.append(whisper_root)
-    course = os.environ.get("COURSE_ROOT")
-    if course:
-        starts.append(pathlib.Path(course))
+    for env_name in ("COURSE_ROOT", "MEDIA_ROOT"):
+        value = os.environ.get(env_name)
+        if value:
+            starts.append(pathlib.Path(value))
     starts.append(pathlib.Path.cwd())
     home = pathlib.Path.home()
 
@@ -226,12 +279,19 @@ def find_replacements_files(whisper_root: pathlib.Path | None) -> list[pathlib.P
         if resolved in seen:
             continue
         seen.add(resolved)
-        matches = find_matching_files_upward("*whisper-replacements*", resolved)
+        matches = find_matching_files_upward(pattern, resolved)
         if matches:
             return matches
 
-    home_matches = sorted(home.glob("*whisper-replacements*"))
+    home_matches = sorted(home.glob(pattern))
     return [p for p in home_matches if p.is_file()]
+
+
+def find_replacements_files(
+    whisper_root: pathlib.Path | None,
+    extra_starts: list[pathlib.Path] | None = None,
+) -> list[pathlib.Path]:
+    return find_named_files("*whisper-replacements*", whisper_root, extra_starts)
 
 
 def default_transcript_files(whisper_root: pathlib.Path) -> list[pathlib.Path]:
@@ -256,8 +316,9 @@ def main() -> int:
         action="append",
         default=None,
         help=(
-            "Replacements file (repeatable). Default: discover *whisper-replacements* "
-            "under $WHISPER_ROOT / $COURSE_ROOT / cwd."
+            "Replacements file (repeatable). Default: discover files whose names "
+            "contain 'whisper-replacements' under $WHISPER_ROOT / $COURSE_ROOT / cwd "
+            "(walk parents), then $HOME."
         ),
     )
 

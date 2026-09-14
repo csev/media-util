@@ -370,7 +370,7 @@ Media binaries usually live outside the www tree, for example:
 | `whisper-desc` | Generate title/tags/description via Ollama |
 | `whisper-cleanup.py` | Apply `*whisper-replacements*` (`incorrect => correct`) to txt/vtt/srt |
 | `bootstrap-media-yaml.py` | Build/refresh `media.yaml` (AI titles/tags/descriptions) |
-| `whisper-one.sh` | Transcribe a single media file next to itself |
+| `whisper-one.py` | Transcribe a single media file next to itself |
 | `whisper-folder.sh` | Transcribe top-level media in the current folder |
 | `compare-media-root.py` | Diff `MEDIA_ROOT` vs `media.yaml` (after bootstrap) |
 | `compare-youtube.py` | Diff playlist JSONL vs `media.yaml` (after bootstrap) |

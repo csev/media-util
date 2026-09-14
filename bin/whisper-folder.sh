@@ -151,12 +151,6 @@ build_prompt() {
     ' "$VOCAB_FILE"
 }
 
-safe_stem_for_prompt() {
-    # macOS-safe replacement for GNU-ish tr usage.
-    # Turns separators into spaces for a friendlier Whisper prompt hint.
-    printf "%s" "$1" | sed 's/[^A-Za-z0-9]/ /g; s/[ ][ ]*/ /g; s/^ //; s/ $//'
-}
-
 cleanup_temp_file() {
     temp_file="$1"
     if [ -n "$temp_file" ] && [ -f "$temp_file" ]; then
@@ -236,8 +230,7 @@ process_file() {
     temp_wav="$TMP_DIR/$stem.wav"
     err_file="$TMP_DIR/$stem.ffmpeg-error.log"
 
-    file_hint="$(safe_stem_for_prompt "$stem")"
-    prompt="${COURSE_HINT}, ${file_hint}. Technical vocabulary: ${VOCAB_PROMPT}"
+    prompt="${COURSE_HINT}. Technical vocabulary: ${VOCAB_PROMPT}"
 
     if [ ! -f "$media_file" ]; then
         log ""

@@ -70,7 +70,8 @@ Check for drift
 
 One-off / local
 ---------------
-  whisper-one.sh FILE                   Transcribe a single file (next to itself)
+  whisper-one.py FILE                   Transcribe a single file (next to itself);
+                                        applies *whisper-replacements* if found
   whisper-folder.sh                     Transcribe top-level media in cwd
 
 Docs: $MEDIA_UTIL/README.md  (or ../media-util/README.md next to the course)
