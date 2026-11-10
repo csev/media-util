@@ -2,14 +2,14 @@
 """Refresh media.yaml filesystem / container metadata from MEDIA_ROOT files.
 
 Updates (per entry that needs it):
-  size, md5, duration, duration_text, container_creation
+  size, md5, sha256, duration, duration_text, container_creation
 
 Does **not** change title / tags / description / youtube_id / kaltura_id.
 
 Selection:
   - default: entries whose on-disk size differs from yaml, or that are missing
-    size/md5/duration/creation fields
-  - --all: re-probe every entry that exists on disk (expensive: full md5)
+    size/md5/sha256/duration/creation fields
+  - --all: re-probe every entry that exists on disk (expensive: full md5 and sha256)
   - --only REL: force refresh for one or more relative paths
 
 Dry-run by default; pass --apply to write media.yaml.
@@ -37,6 +37,7 @@ import compare_common as common  # noqa: E402
 META_KEYS = (
     "size",
     "md5",
+    "sha256",
     "duration",
     "duration_text",
     "container_creation",
@@ -46,7 +47,7 @@ META_KEYS = (
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Update size/md5/duration/creation fields in media.yaml from MEDIA_ROOT."
+            "Update size/md5/sha256/duration/creation fields in media.yaml from MEDIA_ROOT."
         )
     )
     parser.add_argument(
@@ -71,7 +72,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Re-probe every on-disk media.yaml entry (full md5)",
+        help="Re-probe every on-disk media.yaml entry (full md5 and sha256)",
     )
     parser.add_argument(
         "--apply",
@@ -105,7 +106,7 @@ def needs_refresh(
         raise SystemExit(f"Error: cannot stat {path}: {exc}") from exc
     if size is None or int(size) != disk_size:
         return True, f"size yaml={size} disk={disk_size}"
-    for key in ("md5", "duration", "duration_text", "container_creation"):
+    for key in ("md5", "sha256", "duration", "duration_text", "container_creation"):
         if yaml_value(entry, key) is None:
             return True, f"missing {key}"
     return False, "ok"
@@ -121,7 +122,7 @@ def normalize_existing(value: Any, key: str, bootstrap: Any) -> Any:
             return int(value)
         except (TypeError, ValueError):
             return value
-    if key == "md5" and isinstance(value, str):
+    if key in ("md5", "sha256") and isinstance(value, str):
         return value.strip().lower() or None
     return value
 
@@ -132,6 +133,7 @@ def apply_meta(entry: CommentedMap, meta: dict[str, Any], bootstrap: Any) -> lis
     new_vals = {
         "size": meta["size"],
         "md5": meta["md5"],
+        "sha256": meta["sha256"],
         "duration": meta["duration"],
         "duration_text": bootstrap.format_duration_text(meta["duration"]),
         "container_creation": meta.get("container_creation"),
@@ -239,22 +241,27 @@ def main() -> int:
         disk_size = path.stat().st_size
         yaml_size = yaml_value(entry, "size")
         yaml_md5 = yaml_value(entry, "md5")
-        # Avoid full-file md5 when size already matches and we already have an md5
-        # (typical backfill of creation timestamps).
+        yaml_sha256 = yaml_value(entry, "sha256")
+        # Avoid a full-file read when size already matches and both digests are
+        # present (typical backfill of creation timestamps).
         if (
             yaml_size is not None
             and int(yaml_size) == disk_size
             and isinstance(yaml_md5, str)
             and yaml_md5.strip()
+            and isinstance(yaml_sha256, str)
+            and yaml_sha256.strip()
             and not force
             and reason.startswith("missing")
         ):
             md5 = yaml_md5.strip().lower()
+            sha256 = yaml_sha256.strip().lower()
         else:
-            md5 = bootstrap.file_md5(path)
+            md5, sha256 = bootstrap.file_digests(path)
         meta = {
             "size": disk_size,
             "md5": md5,
+            "sha256": sha256,
             "duration": probed["duration"],
             "container_creation": probed.get("container_creation"),
         }

@@ -33,7 +33,7 @@ cd /Users/csev/htdocs/dj4e
 | Clean transcript mis-hears | `whisper-cleanup.py` |
 | Generate AI title/tags/desc | `whisper-desc` (requires `ollama serve`) |
 | Build/Rebuild media.yaml (reads whisper) | `bootstrap-media-yaml.py` |
-| Refresh size/md5/duration/creation from disk | `update-media-meta-from-fs.py` |
+| Refresh size/md5/sha256/duration/creation from disk | `update-media-meta-from-fs.py` |
 | Update media.yaml titles → lessons.json | `update-lessons-from-media-yaml.py` |
 
 At this point `media.yaml` is the course of truth.   We can get the titles,
@@ -229,7 +229,7 @@ Titles:
   does **not** overwrite `title`)
 
 Falls back to the cleaned lessons.json title body when composing either field.
-Also records `size`, `md5`, `duration`, and `duration_text` from disk.
+Also records `size`, `md5`, `sha256`, `duration`, and `duration_text` from disk.
 
 Description priority: AI `whisper/desc` if present, else YouTube playlist
 (empty fields only, unless `--force-youtube`). Tags come from AI `whisper/desc`

@@ -4,20 +4,11 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import compare_common as common  # noqa: E402
-
-
-def file_md5(path: Path) -> str:
-    digest = hashlib.md5()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def parse_args() -> argparse.Namespace:
@@ -39,7 +30,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--check-meta",
         action="store_true",
-        help="Also compare size / md5 / duration presence for files present in both",
+        help="Also compare size / md5 / sha256 / duration presence for files present in both",
     )
     return parser.parse_args()
 
@@ -69,26 +60,31 @@ def main() -> int:
     if args.check_meta:
         size_mismatch: list[str] = []
         md5_mismatch: list[str] = []
+        sha256_mismatch: list[str] = []
         missing_meta: list[str] = []
         for rel in both:
             path = media_root / rel
             entry = data["entries"][rel] or {}
             size = entry.get("size")
             md5 = entry.get("md5")
-            if size is None or md5 is None:
+            sha256 = entry.get("sha256")
+            if size is None or md5 is None or sha256 is None:
                 missing_meta.append(rel)
                 continue
             actual_size = path.stat().st_size
             if int(size) != actual_size:
                 size_mismatch.append(f"{rel}  yaml={size}  disk={actual_size}")
-            actual_md5 = file_md5(path)
+            actual_md5, actual_sha256 = bootstrap.file_digests(path)
             if str(md5) != actual_md5:
                 md5_mismatch.append(f"{rel}  yaml={md5}  disk={actual_md5}")
+            if str(sha256) != actual_sha256:
+                sha256_mismatch.append(f"{rel}  yaml={sha256}  disk={actual_sha256}")
         problems += common.section("Size mismatches", size_mismatch)
         problems += common.section("MD5 mismatches", md5_mismatch)
-        problems += common.section("Missing size/md5 in media.yaml", missing_meta)
+        problems += common.section("SHA256 mismatches", sha256_mismatch)
+        problems += common.section("Missing size/md5/sha256 in media.yaml", missing_meta)
     else:
-        print(f"\nIn both: {len(both)} (use --check-meta to verify size/md5)")
+        print(f"\nIn both: {len(both)} (use --check-meta to verify size/md5/sha256)")
 
     return common.summary_and_exit(problems)
 

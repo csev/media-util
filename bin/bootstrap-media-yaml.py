@@ -60,6 +60,7 @@ ENTRY_KEYS = (
     "kaltura_id",
     "size",
     "md5",
+    "sha256",
     "duration",
     "duration_text",
     "container_creation",
@@ -1332,12 +1333,19 @@ def resolve_title(
     return stem_title
 
 
-def file_md5(path: Path) -> str:
-    digest = hashlib.md5()
+def file_digests(path: Path) -> tuple[str, str]:
+    """Return ``(md5, sha256)`` hex digests from a single read of ``path``."""
+    md5 = hashlib.md5()
+    sha256 = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+            md5.update(chunk)
+            sha256.update(chunk)
+    return md5.hexdigest(), sha256.hexdigest()
+
+
+def file_md5(path: Path) -> str:
+    return file_digests(path)[0]
 
 
 def require_ffprobe() -> str:
@@ -1504,6 +1512,7 @@ def ordered_entry(
     ai_title: Any = None,
     size: int,
     md5: str,
+    sha256: str,
     duration: int,
     container_creation: Any = None,
     youtube_id: Any = None,
@@ -1564,6 +1573,7 @@ def ordered_entry(
         existing["kaltura_id"] = preserved["kaltura_id"]
         existing["size"] = size
         existing["md5"] = md5
+        existing["sha256"] = sha256
         existing["duration"] = duration
         existing["duration_text"] = duration_text
         existing["container_creation"] = container_creation
@@ -1580,6 +1590,7 @@ def ordered_entry(
     existing["description"] = preserved["description"]
     existing["size"] = size
     existing["md5"] = md5
+    existing["sha256"] = sha256
     existing["duration"] = duration
     existing["duration_text"] = duration_text
     existing["container_creation"] = container_creation
@@ -1791,6 +1802,7 @@ def main(argv: list[str] | None = None) -> int:
 
         meta = probe_media_meta(ffprobe, media_path)
         duration = meta["duration"]
+        md5, sha256 = file_digests(media_path)
         numbered_prefix = ordinal_prefixes.get(rel_name)
         # Course-facing title comes from lessons.json (plus optional TITLE_PREFIX).
         title = compose_media_title(
@@ -1818,7 +1830,8 @@ def main(argv: list[str] | None = None) -> int:
             title=title,
             ai_title=composed_ai_title,
             size=media_path.stat().st_size,
-            md5=file_md5(media_path),
+            md5=md5,
+            sha256=sha256,
             duration=duration,
             container_creation=meta.get("container_creation"),
             youtube_id=youtube_id,
