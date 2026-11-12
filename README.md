@@ -84,7 +84,8 @@ esac
 
 export COURSE_ROOT=/Users/csev/htdocs/dj4e
 export MEDIA_ROOT=/Users/csev/Desktop/teach/dj4e-media
-export WHISPER_ROOT=/Users/csev/htdocs/dj4e/whisper
+export WHISPER_ROOT=/Users/csev/Desktop/teach/dj4e-media/whisper
+export MEDIA_YAML=/Users/csev/Desktop/teach/dj4e-media/media.yaml
 export YOUTUBE_DIR=/Users/csev/htdocs/dj4e/youtube
 export YOUTUBE_PLAYLIST='https://www.youtube.com/playlist?list=PLlRFEj9H3Oj5e-EH0t3kXrcdygrL9-u-Z'
 export COURSE_HINT='Django for Everybody, DJ4E, Django, Python, web development, Dr. Chuck, Chuck Severance'
@@ -335,6 +336,10 @@ course-www/
     srt/...
     desc/...                 # from whisper-desc (title / tags / description)
 ```
+
+`MEDIA_YAML` and `WHISPER_ROOT` may point outside the course tree. DJ4E keeps
+`media.yaml` and `whisper/` under `MEDIA_ROOT` (`~/Desktop/teach/dj4e-media`);
+`media.env` stays in the course repository.
 
 OAuth client secret (not in the course tree):
 

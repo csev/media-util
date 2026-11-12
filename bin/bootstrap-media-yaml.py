@@ -222,6 +222,17 @@ def build_yaml() -> YAML:
     return yaml
 
 
+def default_output_yaml() -> Path:
+    """Same resolution as compare_common.default_media_yaml()."""
+    value = os.environ.get("MEDIA_YAML")
+    if value:
+        return Path(value)
+    course_root = os.environ.get("COURSE_ROOT")
+    if course_root:
+        return Path(course_root) / "media.yaml"
+    return CWD / "media.yaml"
+
+
 def default_kaltura_playlist_jsonl() -> Path:
     value = os.environ.get("KALTURA_PLAYLIST_JSONL")
     if value:
@@ -287,11 +298,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             f"(default: $COURSE_ROOT or {CWD})"
         ),
     )
+    output_default = default_output_yaml()
     parser.add_argument(
         "--output",
         type=Path,
-        default=CWD / "media.yaml",
-        help=f"Output YAML path (default: {CWD / 'media.yaml'})",
+        default=output_default,
+        help=f"Output YAML path (default: {output_default})",
     )
     parser.add_argument(
         "--force-title",
