@@ -45,7 +45,9 @@ With media.env sourced and no arguments::
 
     whisper-cleanup.py
 
-cleans all files under ``$WHISPER_ROOT/{txt,vtt,srt}/``.
+cleans caption transcripts. ``$CAPTIONS_ROOT`` when set, otherwise
+``$WHISPER_ROOT``. Split ``txt/`` ``vtt/`` ``srt/`` folders and a flat
+captions tree (``.txt`` ``.vtt`` ``.srt`` side by side) are both accepted.
 Pass ``--replacements PATH`` and/or explicit transcript files to override.
 """
 
@@ -294,20 +296,25 @@ def find_replacements_files(
     return find_named_files("*whisper-replacements*", whisper_root, extra_starts)
 
 
-def default_transcript_files(whisper_root: pathlib.Path) -> list[pathlib.Path]:
-    files: list[pathlib.Path] = []
-    for sub, pattern in (("txt", "*.txt"), ("vtt", "*.vtt"), ("srt", "*.srt")):
-        root = whisper_root / sub
-        if root.is_dir():
-            files.extend(sorted(p for p in root.rglob(pattern) if p.is_file()))
-    return files
+def default_transcript_files(whisper_root: pathlib.Path | None) -> list[pathlib.Path]:
+    import caption_paths
+
+    root, explicit = caption_paths.resolve_captions_root()
+    if root is None:
+        root = whisper_root
+        explicit = False
+    if root is None:
+        return []
+    layout = caption_paths.caption_layout(root, explicit)
+    return [path for path, _stem in caption_paths.iter_caption_files(root, layout)]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Apply *whisper-replacements* rules to transcripts. "
-            "With no args (and media.env sourced), cleans $WHISPER_ROOT/{txt,vtt,srt}."
+            "With no args (and media.env sourced), cleans captions under "
+            "$CAPTIONS_ROOT, or $WHISPER_ROOT when that is unset."
         )
     )
 
@@ -331,7 +338,10 @@ def main() -> int:
     parser.add_argument(
         "files",
         nargs="*",
-        help="Transcript files to clean. Default: all under $WHISPER_ROOT/{txt,vtt,srt}.",
+        help=(
+            "Transcript files to clean. Default: captions under $CAPTIONS_ROOT, "
+            "or $WHISPER_ROOT/{txt,vtt,srt} when CAPTIONS_ROOT is unset."
+        ),
     )
 
     args = parser.parse_args()
@@ -358,16 +368,17 @@ def main() -> int:
     if args.files:
         files = [pathlib.Path(p) for p in args.files]
     else:
-        if whisper_root is None:
+        files = default_transcript_files(whisper_root)
+        if not files:
+            import caption_paths
+
+            root, _explicit = caption_paths.resolve_captions_root()
+            where = root or whisper_root or "$CAPTIONS_ROOT / $WHISPER_ROOT"
             print(
-                "Error: no transcript files given and WHISPER_ROOT is not set. "
+                f"Error: no caption transcripts found under {where}. "
                 "Source media.env or pass files explicitly.",
                 file=sys.stderr,
             )
-            return 1
-        files = default_transcript_files(whisper_root)
-        if not files:
-            print(f"Error: no transcripts found under {whisper_root}/{{txt,vtt,srt}}", file=sys.stderr)
             return 1
 
     print("Replacements:")

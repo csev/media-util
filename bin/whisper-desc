@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Generate YouTube title, tags, and description from whisper txt/ transcripts.
+"""Generate YouTube title, tags, and description from caption transcripts.
 
-Uses $WHISPER_ROOT from media.env when set (the whisper folder containing txt/).
-Writes matching files under desc/... via the local Ollama API.
+Reads ``.txt`` captions from ``$CAPTIONS_ROOT`` (or ``$WHISPER_ROOT`` when
+that is unset), in either the split ``txt/`` layout or the flat captions
+layout. Writes matching files under ``$WHISPER_ROOT/desc/`` via the local
+Ollama API.
 
 Output file format:
 
@@ -26,6 +28,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import caption_paths  # noqa: E402
 from youtube_text import sanitize_youtube_tags, sanitize_youtube_text  # noqa: E402
 
 DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:4b")
@@ -85,13 +88,20 @@ def find_whisper_root(start: pathlib.Path) -> pathlib.Path:
     return candidate
 
 
-def collect_txt_files(root: pathlib.Path, paths: list[str]) -> list[pathlib.Path]:
-    txt_dir = root / "txt"
-    if not txt_dir.is_dir():
-        fail(f"txt/ not found under {root}")
-
+def collect_txt_files(
+    captions_root: pathlib.Path,
+    layout: str,
+    paths: list[str],
+) -> list[pathlib.Path]:
     if not paths:
-        return sorted(txt_dir.rglob("*.txt"))
+        files = [
+            path
+            for path, _stem in caption_paths.iter_caption_files(captions_root, layout)
+            if path.suffix.lower() == ".txt"
+        ]
+        if not files:
+            fail(f"no .txt captions found under {captions_root} ({layout})")
+        return files
 
     files = []
     for raw in paths:
@@ -102,17 +112,18 @@ def collect_txt_files(root: pathlib.Path, paths: list[str]) -> list[pathlib.Path
             fail(f"file not found: {raw}")
         if path.suffix.lower() != ".txt":
             fail(f"not a .txt file: {raw}")
-        try:
-            path.relative_to(txt_dir.resolve())
-        except ValueError:
-            fail(f"file is not under {txt_dir}: {raw}")
         files.append(path)
     return files
 
 
-def desc_path_for(txt_path: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
-    rel = txt_path.resolve().relative_to((root / "txt").resolve())
-    return root / "desc" / rel
+def desc_path_for(
+    txt_path: pathlib.Path,
+    captions_root: pathlib.Path,
+    layout: str,
+    whisper_root: pathlib.Path,
+) -> pathlib.Path:
+    stem = caption_paths.stem_of(txt_path, captions_root, layout)
+    return whisper_root / "desc" / f"{stem}.txt"
 
 
 def ollama_chat(host: str, model: str, prompt: str, timeout: int) -> str:
@@ -221,27 +232,36 @@ def format_output(title: str, tags: str, description: str) -> str:
 
 def process_file(
     txt_path: pathlib.Path,
-    root: pathlib.Path,
+    captions_root: pathlib.Path,
+    layout: str,
+    whisper_root: pathlib.Path,
     host: str,
     model: str,
     timeout: int,
     force: bool,
     dry_run: bool,
 ) -> str:
-    out_path = desc_path_for(txt_path, root)
-    rel = out_path.relative_to(root)
+    out_path = desc_path_for(txt_path, captions_root, layout, whisper_root)
+    rel = out_path.relative_to(whisper_root)
 
     if out_path.exists() and not force:
         return f"SKIP existing: {rel}"
 
     transcript = txt_path.read_text(encoding="utf-8").strip()
     if not transcript:
-        return f"SKIP empty transcript: {txt_path.relative_to(root)}"
+        try:
+            shown = txt_path.resolve().relative_to(captions_root.resolve())
+        except ValueError:
+            shown = txt_path
+        return f"SKIP empty transcript: {shown}"
 
     if dry_run:
         return f"DRY-RUN would write: {rel}"
 
-    txt_rel = txt_path.relative_to(root)
+    try:
+        txt_rel = txt_path.resolve().relative_to(captions_root.resolve())
+    except ValueError:
+        txt_rel = txt_path
     print(f"START: {txt_rel}", flush=True)
 
     prompt = PROMPT_TEMPLATE.format(transcript=transcript)
@@ -264,19 +284,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
             "Generate YouTube title/tags/description files under desc/ "
-            "from whisper txt/ transcripts using Ollama."
+            "from caption .txt transcripts using Ollama."
         )
     )
     parser.add_argument(
         "paths",
         nargs="*",
-        help="Optional txt files under txt/. Default: all txt/**/*.txt",
+        help="Optional .txt caption files. Default: every .txt caption.",
     )
     parser.add_argument(
         "--root",
         default=os.environ.get("WHISPER_ROOT", "."),
         help=(
-            "Whisper folder containing txt/ "
+            "Whisper folder that receives desc/ "
             "(default: $WHISPER_ROOT, else current directory)"
         ),
     )
@@ -307,14 +327,29 @@ def main() -> None:
         action="store_true",
         help="List files that would be processed without calling Ollama",
     )
+    parser.add_argument(
+        "--captions-root",
+        default=None,
+        help="Captions folder (default: $CAPTIONS_ROOT, else the whisper folder)",
+    )
     args = parser.parse_args()
 
     root = find_whisper_root(pathlib.Path(args.root))
-    files = collect_txt_files(root, args.paths)
+    if args.captions_root:
+        captions_root = pathlib.Path(args.captions_root)
+        explicit = True
+    else:
+        captions_root, explicit = caption_paths.resolve_captions_root()
+        if captions_root is None:
+            captions_root = root
+            explicit = False
+    layout = caption_paths.caption_layout(captions_root, explicit)
+    files = collect_txt_files(captions_root, layout, args.paths)
     if not files:
-        fail(f"no .txt files found under {root / 'txt'}")
+        fail(f"no .txt captions found under {captions_root}")
 
-    print(f"Root: {root}")
+    print(f"Whisper: {root}")
+    print(f"Captions: {captions_root} ({layout})")
     print(f"Model: {args.model}")
     print(f"Host: {args.host}")
     print(f"Files: {len(files)}")
@@ -325,7 +360,9 @@ def main() -> None:
         try:
             message = process_file(
                 txt_path=txt_path,
-                root=root,
+                captions_root=captions_root,
+                layout=layout,
+                whisper_root=root,
                 host=args.host,
                 model=args.model,
                 timeout=args.timeout,

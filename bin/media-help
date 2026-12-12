@@ -21,7 +21,7 @@ Build / refresh
   whisper-lessons                       Transcribe media listed in lessons.json
   whisper-media.sh                      Transcribe all media under MEDIA_ROOT
                                         (skips top-level archive/)
-  whisper-cleanup.py                    Apply *whisper-replacements* to txt/vtt/srt
+  whisper-cleanup.py                    Apply *whisper-replacements* to captions
   whisper-desc                          AI title/tags/desc via Ollama (ollama serve)
   bootstrap-media-yaml.py               Build/refresh media.yaml
   update-media-meta-from-fs.py          Refresh size/md5/sha256/duration/creation from disk

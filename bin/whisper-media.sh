@@ -6,14 +6,19 @@
 # A media file such as:
 #   lesson-02-http/07-Web-04-Mini-Django.m4v
 #
-# produces:
+# produces, under WHISPER_ROOT (txt/, vtt/, srt/ split apart):
 #   txt/lesson-02-http/07-Web-04-Mini-Django.txt
 #   vtt/lesson-02-http/07-Web-04-Mini-Django.vtt
 #   srt/lesson-02-http/07-Web-04-Mini-Django.srt
 #
+# or, when CAPTIONS_ROOT is set, side by side under that folder:
+#   lesson-02-http/07-Web-04-Mini-Django.txt
+#   lesson-02-http/07-Web-04-Mini-Django.vtt
+#   lesson-02-http/07-Web-04-Mini-Django.srt
+#
 # Atomic publish behavior:
 #   Each finished transcript set is written under .whisper-tmp and then moved
-#   into txt/vtt/srt immediately, so an abort mid-batch keeps completed work.
+#   into the captions folder immediately, so an abort mid-batch keeps completed work.
 #   A failure on one file does not discard transcripts already published.
 
 set -u
@@ -59,12 +64,14 @@ usage() {
 Usage: $(basename "$0") [--force|-f] [--verbose|-v] [--from-lessons] [--lessons PATH]
 
 Scans MEDIA_ROOT (default) or media paths from lessons.json (--from-lessons)
-and writes transcripts under WHISPER_ROOT. A top-level MEDIA_ROOT/archive/
-directory (retired masters) is skipped when scanning the tree.
+and writes transcripts under CAPTIONS_ROOT, or under WHISPER_ROOT when
+that is unset. An existing txt/ vtt/ srt/ split is kept; a captions folder
+gets .txt .vtt .srt side by side. A top-level MEDIA_ROOT/archive/ directory
+(retired masters) is skipped when scanning the tree.
 
 Required environment:
   MEDIA_ROOT     Directory tree of .mov/.mp4/.m4v files
-  WHISPER_ROOT   Whisper folder (receives txt/, vtt/, srt/)
+  WHISPER_ROOT   Whisper folder (vocabulary, replacements, desc/, logs)
 
 Options:
   --force, -f       Re-run Whisper even if a transcript already exists.
@@ -75,6 +82,8 @@ Options:
   --help, -h        Show this help.
 
 Optional environment:
+  CAPTIONS_ROOT  Folder for .txt/.vtt/.srt. Unset means WHISPER_ROOT, using
+                 txt/ vtt/ srt/ unless that folder already uses the flat layout.
   COURSE_HINT    Course/context hint for the Whisper prompt
                  (default: "Dr. Chuck, Chuck Severance")
   WHISPER, MODEL, LOG_FILE, QUIET_WHISPER, CLEANUP_PY, LESSONS_JSON
@@ -499,16 +508,24 @@ process_file() {
 }
 
 [ -n "$MEDIA_ROOT" ] || fail "MEDIA_ROOT is required (directory of .mov/.mp4/.m4v files)"
-[ -n "$WHISPER_ROOT" ] || fail "WHISPER_ROOT is required (whisper folder for txt/vtt/srt)"
+[ -n "$WHISPER_ROOT" ] || fail "WHISPER_ROOT is required (whisper folder for vocabulary, desc/, and logs)"
 [ -d "$MEDIA_ROOT" ] || fail "Media root not found: $MEDIA_ROOT"
 
 MEDIA_ROOT="$(cd "$MEDIA_ROOT" && pwd -P)"
 mkdir -p "$WHISPER_ROOT"
 WHISPER_ROOT="$(cd "$WHISPER_ROOT" && pwd -P)"
+export WHISPER_ROOT
 
-TXT_DIR="$WHISPER_ROOT/txt"
-VTT_DIR="$WHISPER_ROOT/vtt"
-SRT_DIR="$WHISPER_ROOT/srt"
+if [ -n "${CAPTIONS_ROOT:-}" ]; then
+    mkdir -p "$CAPTIONS_ROOT"
+    CAPTIONS_ROOT="$(cd "$CAPTIONS_ROOT" && pwd -P)"
+    export CAPTIONS_ROOT
+fi
+
+CAPTION_EXPORTS="$(python3 "$SCRIPT_DIR/caption_paths.py" --shell)" || \
+    fail "Could not resolve the captions folder (set CAPTIONS_ROOT or WHISPER_ROOT)"
+eval "$CAPTION_EXPORTS"
+
 TMP_DIR="$WHISPER_ROOT/.whisper-tmp"
 LOG_FILE="${LOG_FILE:-$WHISPER_ROOT/whisper-batch.log}"
 
@@ -610,6 +627,8 @@ BATCH_START_EPOCH="$(date +%s)"
 log "Batch started: $(date)"
 log "MEDIA_ROOT=$MEDIA_ROOT"
 log "WHISPER_ROOT=$WHISPER_ROOT"
+log "CAPTIONS_ROOT=$CAPTIONS_ROOT"
+log "CAPTION_LAYOUT=$CAPTION_LAYOUT"
 log "COURSE_HINT=$COURSE_HINT"
 log "FROM_LESSONS=$FROM_LESSONS"
 if [ "$FROM_LESSONS" -eq 1 ]; then

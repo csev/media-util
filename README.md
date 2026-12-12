@@ -160,8 +160,11 @@ Or only media referenced by `lessons.json`:
 whisper-lessons
 ```
 
-Both write transcripts under `$WHISPER_ROOT` (`txt/`, `vtt/`, `srt/`).
-Existing transcripts are skipped unless you pass `--force`.
+Both write transcripts under `$CAPTIONS_ROOT` when that is set, and under
+`$WHISPER_ROOT` otherwise. A folder that already has `txt/`, `vtt/`, and
+`srt/` keeps that split. A captions folder (or an empty `$CAPTIONS_ROOT`)
+gets `.txt`, `.vtt`, and `.srt` side by side, with the same relative path
+as the video. Existing transcripts are skipped unless you pass `--force`.
 
 Optional cleanup of Whisper mis-hears (after or during transcription):
 
@@ -188,7 +191,8 @@ whisper-desc
 ```
 
 Uses `$WHISPER_ROOT` from `media.env` (no need to `cd whisper`).
-Writes `desc/...` with the same relative names as `txt/...`:
+Reads the `.txt` caption (from `$CAPTIONS_ROOT` when set) and writes
+`desc/...` under `$WHISPER_ROOT` with the same relative name:
 
 ```
 title
@@ -388,7 +392,8 @@ Media binaries usually live outside the www tree, for example:
 | `MEDIA_UTIL` | `media.env` | Path to this repo; its `bin/` is prepended to `PATH` |
 | `COURSE_ROOT` | `media.env` | Course www root (pwd check) |
 | `MEDIA_ROOT` | whisper / compare / bootstrap | Media binary tree (`archive/` skipped) |
-| `WHISPER_ROOT` | whisper tools / `whisper-desc` / cleanup | Whisper output tree |
+| `WHISPER_ROOT` | whisper tools / `whisper-desc` / cleanup | Vocabulary, replacements, `desc/`, and logs. Also the caption tree when `CAPTIONS_ROOT` is unset |
+| `CAPTIONS_ROOT` | whisper-media / cleanup / compare / whisper-desc | Optional caption folder. Unset uses `WHISPER_ROOT`. Split `txt/` `vtt/` `srt/` or flat `.txt` `.vtt` `.srt` are both accepted |
 | `YOUTUBE_DIR` | dump / bootstrap / YouTube update | Course `youtube/` folder |
 | `YOUTUBE_PLAYLIST` | `dump-youtube-playlist.sh` | Course playlist URL |
 | `YOUTUBE_PLAYLIST_JSONL` | dump / bootstrap | Optional override for the JSONL path |

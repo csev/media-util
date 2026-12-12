@@ -8,16 +8,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import caption_paths  # noqa: E402
 import compare_common as common  # noqa: E402
-
-
-WHISPER_KINDS = ("txt", "vtt", "srt", "desc")
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Report whisper/ files whose matching media no longer exists "
+            "Report caption and desc files whose matching media no longer exists "
             "under MEDIA_ROOT. Use --remove to delete them."
         )
     )
@@ -31,7 +29,13 @@ def parse_args() -> argparse.Namespace:
         "--whisper-root",
         type=Path,
         default=None,
-        help="Whisper tree (default: $WHISPER_ROOT)",
+        help="Whisper tree for desc/ (default: $WHISPER_ROOT)",
+    )
+    parser.add_argument(
+        "--captions-root",
+        type=Path,
+        default=None,
+        help="Captions folder (default: $CAPTIONS_ROOT, else $WHISPER_ROOT)",
     )
     parser.add_argument(
         "--remove",
@@ -58,40 +62,56 @@ def main() -> int:
 
     media_root = args.media_root or common.default_media_root()
     whisper_root = args.whisper_root or default_whisper_root()
+    if args.captions_root is not None:
+        captions_root = args.captions_root
+        explicit = True
+    else:
+        captions_root, explicit = caption_paths.resolve_captions_root()
+        if captions_root is None:
+            captions_root = whisper_root
+            explicit = False
+    layout = caption_paths.caption_layout(captions_root, explicit)
 
     media_files = bootstrap.scan_media_root(media_root)
     media_stems = {Path(name).with_suffix("").as_posix() for name in media_files}
 
-    print(f"MEDIA_ROOT:   {media_root} ({len(media_files)} media files)")
-    print(f"whisper root: {whisper_root}")
+    print(f"MEDIA_ROOT:    {media_root} ({len(media_files)} media files)")
+    print(f"whisper root:  {whisper_root}")
+    print(f"captions root: {captions_root} ({layout})")
 
-    orphans: list[Path] = []
+    orphans: list[tuple[Path, str]] = []
     present = 0
-    for kind in WHISPER_KINDS:
-        root = whisper_root / kind
-        if not root.is_dir():
-            continue
-        for path in sorted(root.rglob("*")):
+
+    def consider(path: Path, stem: str, label: str) -> None:
+        nonlocal present
+        if stem in media_stems:
+            present += 1
+        else:
+            orphans.append((path, label))
+
+    for path, stem in caption_paths.iter_caption_files(captions_root, layout):
+        consider(path, stem, str(path.relative_to(captions_root)))
+
+    desc_root = whisper_root / "desc"
+    if desc_root.is_dir():
+        for path in sorted(desc_root.rglob("*")):
             if not path.is_file() or path.name.startswith("."):
                 continue
-            stem = path.relative_to(root).with_suffix("").as_posix()
-            if stem in media_stems:
-                present += 1
-            else:
-                orphans.append(path)
+            stem = path.relative_to(desc_root).with_suffix("").as_posix()
+            consider(path, stem, str(path.relative_to(whisper_root)))
 
     problems = common.section(
-        "Whisper artifacts with no matching MEDIA_ROOT file",
-        [str(p.relative_to(whisper_root)) for p in orphans],
+        "Caption or desc files with no matching MEDIA_ROOT file",
+        [label for _path, label in orphans],
     )
-    print(f"\nWhisper artifacts still matched to MEDIA_ROOT: {present}")
+    print(f"\nCaption and desc files still matched to MEDIA_ROOT: {present}")
 
     if args.remove and orphans:
-        for path in orphans:
+        for path, label in orphans:
             path.unlink()
-            print(f"REMOVED: {path.relative_to(whisper_root)}")
+            print(f"REMOVED: {label}")
 
-        print(f"\nRemoved {len(orphans)} orphan whisper artifact(s).")
+        print(f"\nRemoved {len(orphans)} orphan caption or desc file(s).")
         return 0
 
     return common.summary_and_exit(problems)
